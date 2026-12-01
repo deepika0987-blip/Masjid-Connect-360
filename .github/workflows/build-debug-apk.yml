@@ -35,17 +35,33 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Accept Android SDK licenses
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK 36.1 and accept licenses
         run: |
-          if [ -d "$ANDROID_HOME/cmdline-tools/latest/bin" ]; then
-            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          SDK_MANAGER="$(command -v sdkmanager || true)"
+          if [ -z "$SDK_MANAGER" ]; then
+            SDK_MANAGER="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}" -name sdkmanager -type f 2>/dev/null | head -n 1)"
+          fi
+          if [ -n "$SDK_MANAGER" ]; then
+            yes | "$SDK_MANAGER" --licenses > /dev/null 2>&1 || true
+            "$SDK_MANAGER" "platform-tools" "build-tools;36.0.0" || true
+            if "$SDK_MANAGER" --list 2>/dev/null | grep -q "platforms;android-36.1"; then
+              "$SDK_MANAGER" "platforms;android-36.1"
+            else
+              "$SDK_MANAGER" "platforms;android-36"
+            fi
           fi
 
-      - name: Restore debug signing keystore
+      - name: Restore or generate debug signing keystore
         run: |
           if [ -f "debug.keystore.base64" ]; then
-            base64 -d debug.keystore.base64 > debug.keystore
-          elif [ ! -f "debug.keystore" ]; then
+            if ! (tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore) || [ ! -s "debug.keystore" ]; then
+              rm -f debug.keystore
+            fi
+          fi
+          if [ ! -f "debug.keystore" ]; then
             keytool -genkeypair -v \
               -keystore debug.keystore \
               -storepass android \
@@ -57,12 +73,14 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-      - name: Configure optional Maps API key from GitHub Secrets
+      - name: Configure Maps API key environment file
         env:
           MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
         run: |
           if [ -n "$MAPS_API_KEY" ]; then
             echo "MAPS_API_KEY=$MAPS_API_KEY" > .env
+          elif [ -f ".env.example" ] && [ ! -f ".env" ]; then
+            cp .env.example .env
           fi
 
       - name: Set up Gradle 9.3.1
@@ -72,10 +90,10 @@ jobs:
 
       - name: Run unit tests (optional)
         if: ${{ inputs.run_tests == true }}
-        run: gradle :app:testDebugUnitTest --no-daemon
+        run: gradle :app:testDebugUnitTest --no-daemon --stacktrace -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8"
 
       - name: Build Debug APK
-        run: gradle :app:assembleDebug --no-daemon
+        run: gradle :app:assembleDebug --no-daemon --stacktrace -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8"
 
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4
