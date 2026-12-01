@@ -27,31 +27,27 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "21"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK 36.1 and accept licenses
+      - name: Configure Android SDK licenses and platform
         run: |
-          SDK_MANAGER="$(command -v sdkmanager || true)"
-          if [ -z "$SDK_MANAGER" ]; then
-            SDK_MANAGER="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}" -name sdkmanager -type f 2>/dev/null | head -n 1)"
-          fi
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          mkdir -p "$SDK_ROOT/licenses"
+          printf "\n24333f8a63b6825ea9c5514f83c2829b004d1fee\nd56f5187479451eabf01fb78af6dfcb131a6481e" > "$SDK_ROOT/licenses/android-sdk-license"
+          printf "\n84831b9409646a918e30573bab4c9c91346d8abd" > "$SDK_ROOT/licenses/android-sdk-preview-license"
+          printf "\n33b6a2b64607f11b759f320ef9dff4ae5c47d97a" > "$SDK_ROOT/licenses/google-gdk-license"
+
+          SDK_MANAGER="$(command -v sdkmanager || find "$SDK_ROOT" -name sdkmanager -type f 2>/dev/null | head -n 1 || true)"
           if [ -n "$SDK_MANAGER" ]; then
             yes | "$SDK_MANAGER" --licenses > /dev/null 2>&1 || true
-            "$SDK_MANAGER" "platform-tools" "build-tools;36.0.0" || true
-            if "$SDK_MANAGER" --list 2>/dev/null | grep -q "platforms;android-36.1"; then
-              "$SDK_MANAGER" "platforms;android-36.1"
-            else
-              "$SDK_MANAGER" "platforms;android-36"
-            fi
+            yes | "$SDK_MANAGER" "platform-tools" "build-tools;36.0.0" > /dev/null 2>&1 || true
+            yes | "$SDK_MANAGER" "platforms;android-36.1" > /dev/null 2>&1 || yes | "$SDK_MANAGER" "platforms;android-36" > /dev/null 2>&1 || true
           fi
 
       - name: Restore or generate debug signing keystore
@@ -81,10 +77,12 @@ jobs:
             echo "MAPS_API_KEY=$MAPS_API_KEY" > .env
           elif [ -f ".env.example" ] && [ ! -f ".env" ]; then
             cp .env.example .env
+          elif [ ! -f ".env" ]; then
+            echo "MAPS_API_KEY=YOUR_GOOGLE_MAPS_API_KEY" > .env
           fi
 
       - name: Set up Gradle 9.3.1
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: "9.3.1"
 
@@ -93,10 +91,17 @@ jobs:
         run: gradle :app:testDebugUnitTest --no-daemon --stacktrace -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8"
 
       - name: Build Debug APK
-        run: gradle :app:assembleDebug --no-daemon --stacktrace -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8"
+        run: |
+          set -o pipefail
+          gradle --version
+          if ! gradle :app:assembleDebug --no-daemon --stacktrace -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8" 2>&1 | tee gradle-build.log; then
+            echo "::error::Gradle assembleDebug failed. Check the step log above for details."
+            tail -n 40 gradle-build.log || true
+            exit 1
+          fi
 
       - name: Upload Debug APK Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: Masjid-Connect-360-debug-apk
           path: |
