@@ -1,0 +1,383 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile and localization preferences scoped to the signed-in Google account.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the authenticated user."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User's display name."
+        },
+        "email": {
+          "type": "string",
+          "description": "User's email address from Google Sign-In."
+        },
+        "preferredLanguage": {
+          "type": "string",
+          "description": "Selected UI language code (en, ar, ur, hi).",
+          "enum": ["en", "ar", "ur", "hi"]
+        },
+        "district": {
+          "type": "string",
+          "description": "Assigned district or jurisdiction label."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() at creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on updates."
+        }
+      },
+      "required": ["userId", "displayName", "preferredLanguage", "district", "createdAt", "updatedAt"]
+    },
+    "MasjidRegistrationSubmission": {
+      "title": "MasjidRegistrationSubmission",
+      "description": "Masjid branch registration draft or submission created by an authenticated user.",
+      "type": "object",
+      "properties": {
+        "masjidCode": {
+          "type": "string",
+          "description": "Generated Masjid ID code."
+        },
+        "masjidName": {
+          "type": "string",
+          "description": "Official name of the masjid."
+        },
+        "address": {
+          "type": "string",
+          "description": "Street address of the masjid."
+        },
+        "stateName": {
+          "type": "string",
+          "description": "State or province name."
+        },
+        "country": {
+          "type": "string",
+          "description": "Country name (worldwide support)."
+        },
+        "district": {
+          "type": "string",
+          "description": "District name."
+        },
+        "city": {
+          "type": "string",
+          "description": "City or town."
+        },
+        "pinCode": {
+          "type": "string",
+          "description": "Postal PIN code."
+        },
+        "latitude": {
+          "type": "number",
+          "description": "GPS latitude coordinate."
+        },
+        "longitude": {
+          "type": "number",
+          "description": "GPS longitude coordinate."
+        },
+        "imamName": {
+          "type": "string",
+          "description": "Assigned Imam name."
+        },
+        "prayerHallCapacity": {
+          "type": "integer",
+          "description": "Estimated musalli capacity of the prayer hall."
+        },
+        "status": {
+          "type": "string",
+          "description": "Initial registration review status.",
+          "enum": ["PENDING_HQ", "NEEDS_CORRECTION"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() at creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on updates."
+        }
+      },
+      "required": [
+        "masjidCode",
+        "masjidName",
+        "address",
+        "stateName",
+        "district",
+        "city",
+        "pinCode",
+        "latitude",
+        "longitude",
+        "imamName",
+        "prayerHallCapacity",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PhotoInspectionSubmission": {
+      "title": "PhotoInspectionSubmission",
+      "description": "Monthly Masjid photo inspection record uploaded to Firebase Storage with timestamp and manager description.",
+      "type": "object",
+      "properties": {
+        "masjidId": {
+          "type": "string",
+          "description": "Target Masjid branch ID."
+        },
+        "monthKey": {
+          "type": "string",
+          "description": "Inspection month key (YYYY-MM)."
+        },
+        "slotName": {
+          "type": "string",
+          "description": "Photo slot name (e.g., FRONT, BACK, LEFT, RIGHT, PRAYER_HALL)."
+        },
+        "description": {
+          "type": "string",
+          "description": "Manager description and inspection observations."
+        },
+        "capturedAtText": {
+          "type": "string",
+          "description": "Device capture timestamp string."
+        },
+        "gpsCoordinates": {
+          "type": "string",
+          "description": "Captured or branch GPS reference string."
+        },
+        "storagePath": {
+          "type": "string",
+          "description": "Firebase Storage object path."
+        },
+        "downloadUrl": {
+          "type": "string",
+          "description": "Firebase Storage download URL."
+        },
+        "uploadedBy": {
+          "type": "string",
+          "description": "Display name of the uploading Masjid manager."
+        },
+        "status": {
+          "type": "string",
+          "description": "Inspection upload status.",
+          "enum": ["PENDING", "SUBMITTED"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() at creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on updates."
+        }
+      },
+      "required": [
+        "masjidId",
+        "monthKey",
+        "slotName",
+        "description",
+        "capturedAtText",
+        "gpsCoordinates",
+        "uploadedBy",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ExpenseThresholdRuleDoc": {
+      "title": "ExpenseThresholdRuleDoc",
+      "description": "Configured monthly expense limit and early-warning ratio scoped to a user's branch or HQ consolidated scope.",
+      "type": "object",
+      "properties": {
+        "scopeKey": {
+          "type": "string",
+          "description": "Branch Masjid ID or HQ_ALL for consolidated threshold."
+        },
+        "monthlyLimitInr": {
+          "type": "number",
+          "description": "Configured monthly expense threshold in INR."
+        },
+        "warningRatio": {
+          "type": "number",
+          "description": "Early warning ratio (0.1 to 1.0) before hitting full limit."
+        },
+        "includePendingBills": {
+          "type": "boolean",
+          "description": "Whether pending committee bills count toward threshold evaluation."
+        },
+        "enabled": {
+          "type": "boolean",
+          "description": "Whether this threshold alert rule is active."
+        },
+        "updatedBy": {
+          "type": "string",
+          "description": "Administrator display name."
+        },
+        "updatedAtText": {
+          "type": "string",
+          "description": "Formatted timestamp of rule update."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "scopeKey",
+        "monthlyLimitInr",
+        "warningRatio",
+        "includePendingBills",
+        "enabled",
+        "updatedBy",
+        "updatedAtText",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PaymentObligationDoc": {
+      "title": "PaymentObligationDoc",
+      "description": "Scheduled critical payment obligation with due date and reminder lead time.",
+      "type": "object",
+      "properties": {
+        "masjidId": {
+          "type": "string",
+          "description": "Target Masjid branch ID."
+        },
+        "title": {
+          "type": "string",
+          "description": "Payment obligation title."
+        },
+        "categoryName": {
+          "type": "string",
+          "description": "ExpenseCategory enum name."
+        },
+        "vendorOrPayee": {
+          "type": "string",
+          "description": "Payee or vendor name."
+        },
+        "amountInr": {
+          "type": "number",
+          "description": "Scheduled amount in INR."
+        },
+        "dueDate": {
+          "type": "string",
+          "description": "Due date in YYYY-MM-DD format."
+        },
+        "reminderDaysBefore": {
+          "type": "integer",
+          "description": "Lead days before due date to warn administrators."
+        },
+        "critical": {
+          "type": "boolean",
+          "description": "Whether this payment is marked critical."
+        },
+        "paid": {
+          "type": "boolean",
+          "description": "Whether the obligation has been paid."
+        },
+        "notes": {
+          "type": "string",
+          "description": "Optional notes for administrators."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "masjidId",
+        "title",
+        "categoryName",
+        "vendorOrPayee",
+        "amountInr",
+        "dueDate",
+        "reminderDaysBefore",
+        "critical",
+        "paid",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ExportHistoryDoc": {
+      "title": "ExportHistoryDoc",
+      "description": "Audit record of generated PDF, XLSX, and CSV financial reports for re-download and sharing.",
+      "type": "object",
+      "properties": {
+        "fileName": { "type": "string" },
+        "formatLabel": { "type": "string" },
+        "mimeType": { "type": "string" },
+        "masjidId": { "type": "string" },
+        "scopeTitle": { "type": "string" },
+        "monthKey": { "type": "string" },
+        "consolidated": { "type": "boolean" },
+        "exportedByName": { "type": "string" },
+        "exportedByRole": { "type": "string" },
+        "exportedAtText": { "type": "string" },
+        "fileSizeBytes": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "fileName",
+        "formatLabel",
+        "mimeType",
+        "masjidId",
+        "scopeTitle",
+        "monthKey",
+        "consolidated",
+        "exportedByName",
+        "exportedByRole",
+        "exportedAtText",
+        "fileSizeBytes",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile and language settings isolated to the owning authenticated user."
+    },
+    "/users/{userId}/registrations/{registrationId}": {
+      "schema": { "$ref": "#/entities/MasjidRegistrationSubmission" },
+      "description": "Masjid branch registrations submitted by the owning authenticated user."
+    },
+    "/users/{userId}/photoInspections/{inspectionId}": {
+      "schema": { "$ref": "#/entities/PhotoInspectionSubmission" },
+      "description": "Monthly Masjid photo inspection records with Firebase Storage URL, timestamp, and description."
+    },
+    "/users/{userId}/expenseThresholds/{ruleId}": {
+      "schema": { "$ref": "#/entities/ExpenseThresholdRuleDoc" },
+      "description": "Configured monthly expense thresholds per branch or HQ consolidated scope."
+    },
+    "/users/{userId}/paymentObligations/{obligationId}": {
+      "schema": { "$ref": "#/entities/PaymentObligationDoc" },
+      "description": "Critical payment obligations with due-date reminder schedules."
+    },
+    "/users/{userId}/exportHistory/{exportId}": {
+      "schema": { "$ref": "#/entities/ExportHistoryDoc" },
+      "description": "History of generated PDF, XLSX, and CSV financial reports for re-download or sharing."
+    }
+  }
+}

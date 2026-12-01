@@ -1,0 +1,400 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny all unmatched paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string &&
+             data.userId == request.auth.uid &&
+             data.displayName is string &&
+             data.displayName.size() >= 1 &&
+             data.displayName.size() <= 100 &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
+             data.preferredLanguage is string &&
+             data.preferredLanguage in ['en', 'ar', 'ur', 'hi'] &&
+             data.district is string &&
+             data.district.size() >= 1 &&
+             data.district.size() <= 100 &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    function isValidMasjidRegistration(data) {
+      return data.masjidCode is string &&
+             data.masjidCode.size() >= 3 &&
+             data.masjidCode.size() <= 40 &&
+             data.masjidName is string &&
+             data.masjidName.size() >= 2 &&
+             data.masjidName.size() <= 140 &&
+             data.address is string &&
+             data.address.size() >= 3 &&
+             data.address.size() <= 260 &&
+             data.stateName is string &&
+             data.stateName.size() >= 1 &&
+             data.stateName.size() <= 80 &&
+             (!('country' in data) || (data.country is string && data.country.size() >= 1 && data.country.size() <= 80)) &&
+             data.district is string &&
+             data.district.size() >= 1 &&
+             data.district.size() <= 80 &&
+             data.city is string &&
+             data.city.size() >= 1 &&
+             data.city.size() <= 80 &&
+             data.pinCode is string &&
+             data.pinCode.size() >= 3 &&
+             data.pinCode.size() <= 16 &&
+             data.latitude is number &&
+             data.latitude >= -90.0 &&
+             data.latitude <= 90.0 &&
+             data.longitude is number &&
+             data.longitude >= -180.0 &&
+             data.longitude <= 180.0 &&
+             data.imamName is string &&
+             data.imamName.size() >= 1 &&
+             data.imamName.size() <= 100 &&
+             data.prayerHallCapacity is int &&
+             data.prayerHallCapacity >= 1 &&
+             data.prayerHallCapacity <= 500000 &&
+             data.status is string &&
+             data.status in ['PENDING_HQ', 'NEEDS_CORRECTION'] &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'preferredLanguage', 'district', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'preferredLanguage', 'district', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'preferredLanguage', 'district', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /registrations/{registrationId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(registrationId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(registrationId) &&
+                         incoming().keys().hasAll([
+                           'masjidCode', 'masjidName', 'address', 'stateName', 'district',
+                           'city', 'pinCode', 'latitude', 'longitude', 'imamName',
+                           'prayerHallCapacity', 'status', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'masjidCode', 'masjidName', 'address', 'stateName', 'country', 'district',
+                           'city', 'pinCode', 'latitude', 'longitude', 'imamName',
+                           'prayerHallCapacity', 'status', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().status == 'PENDING_HQ' &&
+                         isValidMasjidRegistration(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(registrationId) &&
+                         existing().status != 'APPROVED' &&
+                         incoming().masjidCode == existing().masjidCode &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidMasjidRegistration(incoming()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'masjidName', 'address', 'stateName', 'country', 'district', 'city',
+                           'pinCode', 'latitude', 'longitude', 'imamName',
+                           'prayerHallCapacity', 'status', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(registrationId);
+      }
+
+      match /photoInspections/{inspectionId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(inspectionId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(inspectionId) &&
+                         incoming().keys().hasAll([
+                           'masjidId', 'monthKey', 'slotName', 'description',
+                           'capturedAtText', 'gpsCoordinates', 'uploadedBy',
+                           'status', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'masjidId', 'monthKey', 'slotName', 'description',
+                           'capturedAtText', 'gpsCoordinates', 'storagePath',
+                           'downloadUrl', 'uploadedBy', 'status',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidPhotoInspection(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(inspectionId) &&
+                         incoming().masjidId == existing().masjidId &&
+                         incoming().monthKey == existing().monthKey &&
+                         incoming().slotName == existing().slotName &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidPhotoInspection(incoming()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'description', 'capturedAtText', 'gpsCoordinates',
+                           'storagePath', 'downloadUrl', 'uploadedBy',
+                           'status', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(inspectionId);
+      }
+
+      match /expenseThresholds/{ruleId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(ruleId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(ruleId) &&
+                         incoming().keys().hasAll([
+                           'scopeKey', 'monthlyLimitInr', 'warningRatio',
+                           'includePendingBills', 'enabled', 'updatedBy',
+                           'updatedAtText', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'scopeKey', 'monthlyLimitInr', 'warningRatio',
+                           'includePendingBills', 'enabled', 'updatedBy',
+                           'updatedAtText', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidExpenseThreshold(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(ruleId) &&
+                         incoming().scopeKey == existing().scopeKey &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidExpenseThreshold(incoming()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'monthlyLimitInr', 'warningRatio', 'includePendingBills',
+                           'enabled', 'updatedBy', 'updatedAtText', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(ruleId);
+      }
+
+      match /paymentObligations/{obligationId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(obligationId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(obligationId) &&
+                         incoming().keys().hasAll([
+                           'masjidId', 'title', 'categoryName', 'vendorOrPayee',
+                           'amountInr', 'dueDate', 'reminderDaysBefore',
+                           'critical', 'paid', 'notes', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'masjidId', 'title', 'categoryName', 'vendorOrPayee',
+                           'amountInr', 'dueDate', 'reminderDaysBefore',
+                           'critical', 'paid', 'notes', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidPaymentObligation(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(obligationId) &&
+                         incoming().masjidId == existing().masjidId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidPaymentObligation(incoming()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title', 'categoryName', 'vendorOrPayee', 'amountInr',
+                           'dueDate', 'reminderDaysBefore', 'critical', 'paid',
+                           'notes', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(obligationId);
+      }
+
+      match /exportHistory/{exportId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(exportId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(exportId) &&
+                         incoming().keys().hasAll([
+                           'fileName', 'formatLabel', 'mimeType', 'masjidId', 'scopeTitle',
+                           'monthKey', 'consolidated', 'exportedByName', 'exportedByRole',
+                           'exportedAtText', 'fileSizeBytes', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'fileName', 'formatLabel', 'mimeType', 'masjidId', 'scopeTitle',
+                           'monthKey', 'consolidated', 'exportedByName', 'exportedByRole',
+                           'exportedAtText', 'fileSizeBytes', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidExportHistoryDoc(incoming());
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(exportId);
+      }
+    }
+
+    function isValidExpenseThreshold(data) {
+      return data.scopeKey is string &&
+             data.scopeKey.size() >= 2 &&
+             data.scopeKey.size() <= 40 &&
+             data.monthlyLimitInr is number &&
+             data.monthlyLimitInr >= 0.0 &&
+             data.monthlyLimitInr <= 100000000.0 &&
+             data.warningRatio is number &&
+             data.warningRatio >= 0.1 &&
+             data.warningRatio <= 1.0 &&
+             data.includePendingBills is bool &&
+             data.enabled is bool &&
+             data.updatedBy is string &&
+             data.updatedBy.size() >= 1 &&
+             data.updatedBy.size() <= 100 &&
+             data.updatedAtText is string &&
+             data.updatedAtText.size() >= 4 &&
+             data.updatedAtText.size() <= 40 &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    function isValidPaymentObligation(data) {
+      return data.masjidId is string &&
+             data.masjidId.size() >= 3 &&
+             data.masjidId.size() <= 40 &&
+             data.title is string &&
+             data.title.size() >= 2 &&
+             data.title.size() <= 140 &&
+             data.categoryName is string &&
+             data.categoryName.size() >= 2 &&
+             data.categoryName.size() <= 40 &&
+             data.vendorOrPayee is string &&
+             data.vendorOrPayee.size() >= 1 &&
+             data.vendorOrPayee.size() <= 120 &&
+             data.amountInr is number &&
+             data.amountInr >= 0.0 &&
+             data.amountInr <= 100000000.0 &&
+             data.dueDate is string &&
+             data.dueDate.size() >= 8 &&
+             data.dueDate.size() <= 16 &&
+             data.reminderDaysBefore is int &&
+             data.reminderDaysBefore >= 0 &&
+             data.reminderDaysBefore <= 60 &&
+             data.critical is bool &&
+             data.paid is bool &&
+             data.notes is string &&
+             data.notes.size() <= 500 &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    function isValidPhotoInspection(data) {
+      return data.masjidId is string &&
+             data.masjidId.size() >= 3 &&
+             data.masjidId.size() <= 40 &&
+             data.monthKey is string &&
+             data.monthKey.size() >= 6 &&
+             data.monthKey.size() <= 16 &&
+             data.slotName is string &&
+             data.slotName.size() >= 2 &&
+             data.slotName.size() <= 30 &&
+             data.description is string &&
+             data.description.size() >= 1 &&
+             data.description.size() <= 500 &&
+             data.capturedAtText is string &&
+             data.capturedAtText.size() >= 4 &&
+             data.capturedAtText.size() <= 40 &&
+             data.gpsCoordinates is string &&
+             data.gpsCoordinates.size() >= 1 &&
+             data.gpsCoordinates.size() <= 120 &&
+             (!('storagePath' in data) || (data.storagePath is string && data.storagePath.size() <= 300)) &&
+             (!('downloadUrl' in data) || (data.downloadUrl is string && data.downloadUrl.size() <= 1000)) &&
+             data.uploadedBy is string &&
+             data.uploadedBy.size() >= 1 &&
+             data.uploadedBy.size() <= 100 &&
+             data.status is string &&
+             data.status in ['PENDING', 'SUBMITTED'] &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    function isValidExportHistoryDoc(data) {
+      return data.fileName is string &&
+             data.fileName.size() >= 3 &&
+             data.fileName.size() <= 160 &&
+             data.formatLabel is string &&
+             data.formatLabel.size() >= 2 &&
+             data.formatLabel.size() <= 40 &&
+             data.mimeType is string &&
+             data.mimeType.size() >= 3 &&
+             data.mimeType.size() <= 120 &&
+             data.masjidId is string &&
+             data.masjidId.size() >= 2 &&
+             data.masjidId.size() <= 40 &&
+             data.scopeTitle is string &&
+             data.scopeTitle.size() >= 2 &&
+             data.scopeTitle.size() <= 160 &&
+             data.monthKey is string &&
+             data.monthKey.size() >= 6 &&
+             data.monthKey.size() <= 16 &&
+             data.consolidated is bool &&
+             data.exportedByName is string &&
+             data.exportedByName.size() >= 1 &&
+             data.exportedByName.size() <= 100 &&
+             data.exportedByRole is string &&
+             data.exportedByRole.size() >= 1 &&
+             data.exportedByRole.size() <= 100 &&
+             data.exportedAtText is string &&
+             data.exportedAtText.size() >= 4 &&
+             data.exportedAtText.size() <= 40 &&
+             data.fileSizeBytes is int &&
+             data.fileSizeBytes >= 0 &&
+             data.fileSizeBytes <= 100000000 &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+  }
+}

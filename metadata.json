@@ -1,0 +1,6 @@
+{
+  "name": "Masjid Connect 360",
+  "description": "One Platform for Every Masjid, Every Branch and Every Community Service. Phase 1 prototype with multilingual RTL UI, role-based dashboards, masjid registration, monthly photo inspections, income/expense accounting, and real XLSX/PDF exports.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
