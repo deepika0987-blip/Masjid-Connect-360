@@ -204,7 +204,7 @@ class FirestoreUserRepository(
             val uid = requireUserId()
             check(uid == userId) { "Signed-in user changed; refusing cross-user profile write." }
             val safeName = displayName.trim().ifBlank { "Masjid Member" }.take(100)
-            val safeLang = if (preferredLanguage in setOf("en", "ar", "ur", "hi")) preferredLanguage else "en"
+            val safeLang = if (preferredLanguage in setOf("en", "ar", "ur", "hi", "zh", "ru")) preferredLanguage else "en"
             val safeDistrict = district.trim().ifBlank { "Central HQ" }.take(100)
             val safeEmail = email?.trim()?.takeIf { it.isNotEmpty() }?.take(160)
 
@@ -252,7 +252,7 @@ class FirestoreUserRepository(
         return try {
             val uid = requireUserId()
             if (uid != userId) return Result.success(Unit)
-            val safeLang = if (preferredLanguage in setOf("en", "ar", "ur", "hi")) preferredLanguage else "en"
+            val safeLang = if (preferredLanguage in setOf("en", "ar", "ur", "hi", "zh", "ru")) preferredLanguage else "en"
             val docRef = db.collection("users").document(uid)
             val existing = docRef.get().await()
             if (existing.exists()) {

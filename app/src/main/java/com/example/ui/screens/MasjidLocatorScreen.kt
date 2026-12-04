@@ -46,10 +46,15 @@ import com.example.model.MasjidBranch
 import com.example.model.MasjidBranchType
 import com.example.model.RegistrationStatus
 import com.example.ui.components.BadgeTone
+import com.example.ui.components.InteractiveMasjidGeoFallbackMap
 import com.example.ui.components.MapsApiKeyNoticeBanner
 import com.example.ui.components.MasjidMapActionHelpers
 import com.example.ui.components.MasjidPinDetailsBottomSheet
 import com.example.ui.components.StatusBadge
+import com.example.ui.components.canAttemptLiveGoogleMap
+import com.example.ui.components.rememberGoogleMapsSdkReady
+import com.example.ui.components.safeAnimateCamera
+import com.example.ui.components.safeDefaultMarker
 import com.example.ui.theme.*
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.maps.CameraUpdateFactory
@@ -139,6 +144,9 @@ fun MasjidLocatorScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
+    val useLiveGoogleMap = remember(context) { canAttemptLiveGoogleMap(context) }
+    val mapsSdkReady = rememberGoogleMapsSdkReady()
+
     var searchQuery by remember { mutableStateOf("") }
     var selectedCity by remember { mutableStateOf<String?>(null) }
     var selectedBranchType by remember { mutableStateOf<MasjidBranchType?>(null) }
@@ -184,24 +192,25 @@ fun MasjidLocatorScreen(
     }
 
     fun fitCameraToPins(targets: List<MasjidBranch>) {
-        if (targets.isEmpty()) return
+        if (!useLiveGoogleMap || targets.isEmpty()) return
         scope.launch {
             if (targets.size == 1) {
                 val single = targets.first()
-                cameraPositionState.animate(
+                safeAnimateCamera(cameraPositionState) {
                     CameraUpdateFactory.newLatLngZoom(LatLng(single.latitude, single.longitude), 14.5f)
-                )
+                }
             } else {
-                runCatching {
+                val boundsOk = runCatching {
                     val bounds = LatLngBounds.Builder().apply {
                         targets.forEach { include(LatLng(it.latitude, it.longitude)) }
                     }.build()
                     cameraPositionState.animate(CameraUpdateFactory.newLatLngBounds(bounds, 110))
-                }.onFailure {
+                }.isSuccess
+                if (!boundsOk) {
                     val first = targets.first()
-                    cameraPositionState.animate(
+                    safeAnimateCamera(cameraPositionState) {
                         CameraUpdateFactory.newLatLngZoom(LatLng(first.latitude, first.longitude), 5.2f)
-                    )
+                    }
                 }
             }
         }
@@ -222,8 +231,12 @@ fun MasjidLocatorScreen(
         if (granted) {
             fetchLastKnownLocation(context) { latLng ->
                 userLatLng = latLng
-                scope.launch {
-                    cameraPositionState.animate(CameraUpdateFactory.newLatLngZoom(latLng, 12.5f))
+                if (useLiveGoogleMap) {
+                    scope.launch {
+                        safeAnimateCamera(cameraPositionState) {
+                            CameraUpdateFactory.newLatLngZoom(latLng, 12.5f)
+                        }
+                    }
                 }
             }
         }
@@ -345,13 +358,15 @@ fun MasjidLocatorScreen(
                                     focusedMasjidId = match.masjidId
                                     onSelectBranch(match.masjidId)
                                     pinSheetMasjid = match
-                                    scope.launch {
-                                        cameraPositionState.animate(
-                                            CameraUpdateFactory.newLatLngZoom(
-                                                LatLng(match.latitude, match.longitude),
-                                                15.2f
-                                            )
-                                        )
+                                    if (useLiveGoogleMap) {
+                                        scope.launch {
+                                            safeAnimateCamera(cameraPositionState) {
+                                                CameraUpdateFactory.newLatLngZoom(
+                                                    LatLng(match.latitude, match.longitude),
+                                                    15.2f
+                                                )
+                                            }
+                                        }
                                     }
                                 },
                                 shape = RoundedCornerShape(10.dp),
@@ -547,48 +562,61 @@ fun MasjidLocatorScreen(
                 border = BorderStroke(1.2.dp, Emerald800.copy(alpha = 0.45f))
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
-                    GoogleMap(
-                        modifier = Modifier.fillMaxSize(),
-                        cameraPositionState = cameraPositionState,
-                        properties = MapProperties(
-                            mapType = mapType,
-                            isMyLocationEnabled = hasLocationPermission
-                        ),
-                        uiSettings = MapUiSettings(
-                            zoomControlsEnabled = true,
-                            compassEnabled = true,
-                            myLocationButtonEnabled = false,
-                            mapToolbarEnabled = true
-                        )
-                    ) {
-                        filteredMasjids.forEach { branch ->
-                            val isSelected = focusedMasjid?.masjidId == branch.masjidId
-                            val markerState = remember(branch.masjidId, branch.latitude, branch.longitude) {
-                                MarkerState(position = LatLng(branch.latitude, branch.longitude))
-                            }
-                            Marker(
-                                state = markerState,
-                                title = branch.name,
-                                snippet = "${branch.branchType.shortLabel} • ${branch.city} (${branch.pinCode})",
-                                icon = BitmapDescriptorFactory.defaultMarker(
-                                    MasjidLocatorFilterEngine.markerHueForBranch(branch.branchType, isSelected)
-                                ),
-                                onClick = {
-                                    focusedMasjidId = branch.masjidId
-                                    onSelectBranch(branch.masjidId)
-                                    pinSheetMasjid = branch
-                                    scope.launch {
-                                        cameraPositionState.animate(
-                                            CameraUpdateFactory.newLatLngZoom(
-                                                LatLng(branch.latitude, branch.longitude),
-                                                15.0f
-                                            )
-                                        )
-                                    }
-                                    true
-                                }
+                    if (useLiveGoogleMap) {
+                        GoogleMap(
+                            modifier = Modifier.fillMaxSize(),
+                            cameraPositionState = cameraPositionState,
+                            properties = MapProperties(
+                                mapType = mapType,
+                                isMyLocationEnabled = hasLocationPermission
+                            ),
+                            uiSettings = MapUiSettings(
+                                zoomControlsEnabled = true,
+                                compassEnabled = true,
+                                myLocationButtonEnabled = false,
+                                mapToolbarEnabled = true
                             )
+                        ) {
+                            filteredMasjids.forEach { branch ->
+                                val isSelected = focusedMasjid?.masjidId == branch.masjidId
+                                val markerState = remember(branch.masjidId, branch.latitude, branch.longitude) {
+                                    MarkerState(position = LatLng(branch.latitude, branch.longitude))
+                                }
+                                Marker(
+                                    state = markerState,
+                                    title = branch.name,
+                                    snippet = "${branch.branchType.shortLabel} • ${branch.city} (${branch.pinCode})",
+                                    icon = safeDefaultMarker(
+                                        MasjidLocatorFilterEngine.markerHueForBranch(branch.branchType, isSelected),
+                                        mapsSdkReady
+                                    ),
+                                    onClick = {
+                                        focusedMasjidId = branch.masjidId
+                                        onSelectBranch(branch.masjidId)
+                                        pinSheetMasjid = branch
+                                        scope.launch {
+                                            safeAnimateCamera(cameraPositionState) {
+                                                CameraUpdateFactory.newLatLngZoom(
+                                                    LatLng(branch.latitude, branch.longitude),
+                                                    15.0f
+                                                )
+                                            }
+                                        }
+                                        true
+                                    }
+                                )
+                            }
                         }
+                    } else {
+                        InteractiveMasjidGeoFallbackMap(
+                            masjids = filteredMasjids,
+                            focusedMasjidId = focusedMasjid?.masjidId,
+                            onPinClicked = { branch ->
+                                focusedMasjidId = branch.masjidId
+                                onSelectBranch(branch.masjidId)
+                                pinSheetMasjid = branch
+                            }
+                        )
                     }
 
                     // Top Floating Map Controls Bar
@@ -631,8 +659,12 @@ fun MasjidLocatorScreen(
                                 if (hasLocationPermission) {
                                     fetchLastKnownLocation(context) { latLng ->
                                         userLatLng = latLng
-                                        scope.launch {
-                                            cameraPositionState.animate(CameraUpdateFactory.newLatLngZoom(latLng, 12.5f))
+                                        if (useLiveGoogleMap) {
+                                            scope.launch {
+                                                safeAnimateCamera(cameraPositionState) {
+                                                    CameraUpdateFactory.newLatLngZoom(latLng, 12.5f)
+                                                }
+                                            }
                                         }
                                     }
                                 } else {
@@ -683,13 +715,17 @@ fun MasjidLocatorScreen(
                         masjid = selected,
                         distanceLabel = distanceText,
                         onFocusPin = {
-                            scope.launch {
-                                cameraPositionState.animate(
-                                    CameraUpdateFactory.newLatLngZoom(
-                                        LatLng(selected.latitude, selected.longitude),
-                                        15.2f
-                                    )
-                                )
+                            if (useLiveGoogleMap) {
+                                scope.launch {
+                                    safeAnimateCamera(cameraPositionState) {
+                                        CameraUpdateFactory.newLatLngZoom(
+                                            LatLng(selected.latitude, selected.longitude),
+                                            15.2f
+                                        )
+                                    }
+                                }
+                            } else {
+                                focusedMasjidId = selected.masjidId
                             }
                         },
                         onSetActiveBranch = { onSelectBranch(selected.masjidId) },

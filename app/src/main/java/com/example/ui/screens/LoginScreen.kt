@@ -70,7 +70,7 @@ fun LoginScreen(
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val credentialManager = remember(context) { runCatching { CredentialManager.create(context) }.getOrNull() }
 
     var email by remember { mutableStateOf("hq.admin@masjidconnect360.org") }
     var password by remember { mutableStateOf("1234") }

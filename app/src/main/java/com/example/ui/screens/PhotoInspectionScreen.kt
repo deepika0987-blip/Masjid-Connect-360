@@ -133,8 +133,15 @@ fun PhotoInspectionScreen(
         if (granted && slot != null) {
             cameraPermissionDeniedSlot = null
             val uri = createTempPhotoUri(context, masjid.masjidId, slot.name)
-            pendingCameraUri = uri
-            cameraLauncher.launch(uri)
+            if (uri != null) {
+                pendingCameraUri = uri
+                runCatching { cameraLauncher.launch(uri) }.onFailure {
+                    pendingCameraUri = null
+                    activeSlot = null
+                }
+            } else {
+                activeSlot = null
+            }
         } else {
             cameraPermissionDeniedSlot = slot
             activeSlot = null
@@ -151,15 +158,28 @@ fun PhotoInspectionScreen(
             ) == PackageManager.PERMISSION_GRANTED
             if (hasCameraPermission) {
                 val uri = createTempPhotoUri(context, masjid.masjidId, slot.name)
-                pendingCameraUri = uri
-                cameraLauncher.launch(uri)
+                if (uri != null) {
+                    pendingCameraUri = uri
+                    runCatching { cameraLauncher.launch(uri) }.onFailure {
+                        pendingCameraUri = null
+                        activeSlot = null
+                    }
+                } else {
+                    activeSlot = null
+                }
             } else {
-                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                runCatching { cameraPermissionLauncher.launch(Manifest.permission.CAMERA) }.onFailure {
+                    activeSlot = null
+                }
             }
         } else {
-            galleryLauncher.launch(
-                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-            )
+            runCatching {
+                galleryLauncher.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                )
+            }.onFailure {
+                activeSlot = null
+            }
         }
     }
 
@@ -831,9 +851,12 @@ private fun PhotoThumbnail(
     }
 }
 
-private fun createTempPhotoUri(context: Context, masjidId: String, slotName: String): Uri {
-    val dir = File(context.cacheDir, "photos")
-    if (!dir.exists()) dir.mkdirs()
-    val file = File(dir, "${masjidId}_${slotName}_${System.currentTimeMillis()}.jpg")
-    return FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+private fun createTempPhotoUri(context: Context, masjidId: String, slotName: String): Uri? {
+    return runCatching {
+        val dir = File(context.cacheDir, "photos")
+        if (!dir.exists()) dir.mkdirs()
+        val safeId = masjidId.replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
+        val file = File(dir, "${safeId}_${slotName}_${System.currentTimeMillis()}.jpg")
+        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+    }.getOrNull()
 }

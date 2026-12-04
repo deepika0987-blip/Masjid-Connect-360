@@ -74,7 +74,7 @@ class MainActivity : ComponentActivity() {
 fun MasjidConnectApp() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val credentialManager = remember(context) { runCatching { CredentialManager.create(context) }.getOrNull() }
 
     val viewModel: MainViewModel = viewModel(
         factory = viewModelFactory {
@@ -104,8 +104,8 @@ fun MasjidConnectApp() {
     val rootNavController = rememberNavController()
 
     // Silent Credential Manager check on cold start when signed out
-    LaunchedEffect(firebaseAuth) {
-        if (firebaseAuth != null && firebaseAuth.currentUser == null) {
+    LaunchedEffect(firebaseAuth, credentialManager) {
+        if (firebaseAuth != null && firebaseAuth.currentUser == null && credentialManager != null) {
             attemptAutoSignIn(
                 context = context,
                 credentialManager = credentialManager,
@@ -144,8 +144,9 @@ fun MasjidConnectApp() {
 
     // Keep top-level NavHost synchronized with authentication status
     val isAuthenticated = state.currentUser != null
-    LaunchedEffect(isAuthenticated) {
-        val currentDestination = rootNavController.currentDestination?.route
+    val currentRootBackStack by rootNavController.currentBackStackEntryAsState()
+    LaunchedEffect(isAuthenticated, currentRootBackStack) {
+        val currentDestination = currentRootBackStack?.destination?.route ?: return@LaunchedEffect
         if (isAuthenticated && currentDestination != NavGraphRoutes.MAIN_DASHBOARD) {
             rootNavController.navigate(NavGraphRoutes.MAIN_DASHBOARD) {
                 popUpTo(rootNavController.graph.findStartDestination().id) {
@@ -169,7 +170,7 @@ fun MasjidConnectApp() {
     ) {
         NavHost(
             navController = rootNavController,
-            startDestination = if (isAuthenticated) NavGraphRoutes.MAIN_DASHBOARD else NavGraphRoutes.LOGIN
+            startDestination = NavGraphRoutes.LOGIN
         ) {
             composable(NavGraphRoutes.LOGIN) {
                 Scaffold(
@@ -249,11 +250,15 @@ fun MasjidConnectApp() {
                             snackbarHostState = snackbarHostState,
                             onLogout = {
                                 viewModel.cancelCloudListenersBeforeSignOut()
-                                signOutGoogleAndFirebase(
-                                    credentialManager = credentialManager,
-                                    scope = scope,
-                                    onSignOutComplete = { viewModel.logout() }
-                                )
+                                if (credentialManager != null) {
+                                    signOutGoogleAndFirebase(
+                                        credentialManager = credentialManager,
+                                        scope = scope,
+                                        onSignOutComplete = { viewModel.logout() }
+                                    )
+                                } else {
+                                    viewModel.logout()
+                                }
                             }
                         )
                     }
@@ -272,7 +277,8 @@ private fun MainDashboardGraph(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val currentUser = state.currentUser ?: return
     val activeBranch = state.masjids.firstOrNull { it.masjidId == state.selectedBranchId }
-        ?: state.masjids.first()
+        ?: state.masjids.firstOrNull()
+        ?: return
 
     val dashboardNavController = rememberNavController()
     val backStackEntry by dashboardNavController.currentBackStackEntryAsState()

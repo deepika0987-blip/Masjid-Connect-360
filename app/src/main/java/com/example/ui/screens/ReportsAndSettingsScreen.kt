@@ -452,7 +452,9 @@ fun ReportsScreen(
                                         putExtra(Intent.EXTRA_SUBJECT, "${masjid.name} $selectedMonth Report")
                                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                     }
-                                    context.startActivity(Intent.createChooser(shareIntent, "Share Report"))
+                                    runCatching {
+                                        context.startActivity(Intent.createChooser(shareIntent, "Share Report"))
+                                    }
                                 },
                                 modifier = Modifier.weight(1f).testTag("share_exported_report")
                             ) {

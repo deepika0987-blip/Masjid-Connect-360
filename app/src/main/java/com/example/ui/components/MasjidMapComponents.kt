@@ -9,10 +9,15 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -23,27 +28,39 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.BuildConfig
 import com.example.R
 import com.example.model.MasjidBranch
+import com.example.model.MasjidBranchType
 import com.example.model.RegistrationStatus
 import com.example.ui.theme.*
+import com.google.android.gms.common.ConnectionResult
+import com.google.android.gms.common.GoogleApiAvailability
 import com.google.android.gms.location.LocationServices
+import com.google.android.gms.maps.CameraUpdate
 import com.google.android.gms.maps.CameraUpdateFactory
+import com.google.android.gms.maps.MapsInitializer
+import com.google.android.gms.maps.model.BitmapDescriptor
 import com.google.android.gms.maps.model.BitmapDescriptorFactory
 import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.LatLng
 import com.google.maps.android.compose.*
 import kotlinx.coroutines.launch
 import java.util.Locale
+import kotlin.math.roundToInt
 
 object MasjidMapActionHelpers {
     fun sanitizePhoneForDial(rawPhone: String): String {
@@ -372,6 +389,167 @@ fun hasConfiguredMapsApiKey(): Boolean {
 }
 
 @Composable
+fun rememberGoogleMapsSdkReady(): Boolean {
+    val context = LocalContext.current
+    val hasKey = remember { hasConfiguredMapsApiKey() }
+    val playServicesOk = remember(context) {
+        runCatching {
+            GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context) == ConnectionResult.SUCCESS
+        }.getOrDefault(false)
+    }
+    var initialized by remember { mutableStateOf(false) }
+    LaunchedEffect(hasKey, playServicesOk) {
+        if (hasKey && playServicesOk) {
+            runCatching {
+                MapsInitializer.initialize(context.applicationContext, MapsInitializer.Renderer.LATEST) {
+                    initialized = true
+                }
+            }.onFailure {
+                runCatching {
+                    MapsInitializer.initialize(context.applicationContext)
+                    initialized = true
+                }
+            }
+        }
+    }
+    return hasKey && playServicesOk && initialized
+}
+
+fun canAttemptLiveGoogleMap(context: Context): Boolean {
+    if (!hasConfiguredMapsApiKey()) return false
+    return runCatching {
+        GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context) == ConnectionResult.SUCCESS
+    }.getOrDefault(false)
+}
+
+fun safeDefaultMarker(hue: Float, mapsSdkReady: Boolean): BitmapDescriptor? {
+    if (!mapsSdkReady) return null
+    return runCatching { BitmapDescriptorFactory.defaultMarker(hue) }.getOrNull()
+}
+
+suspend fun safeAnimateCamera(
+    cameraPositionState: CameraPositionState,
+    buildUpdate: () -> CameraUpdate
+) {
+    runCatching {
+        cameraPositionState.animate(buildUpdate())
+    }
+}
+
+@Composable
+fun InteractiveMasjidGeoFallbackMap(
+    masjids: List<MasjidBranch>,
+    focusedMasjidId: String?,
+    onPinClicked: (MasjidBranch) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val minLat = remember(masjids) {
+        val rawMin = masjids.minOfOrNull { it.latitude } ?: 12.0
+        val rawMax = masjids.maxOfOrNull { it.latitude } ?: 30.0
+        val pad = ((rawMax - rawMin) * 0.25).coerceAtLeast(0.08)
+        rawMin - pad
+    }
+    val maxLat = remember(masjids) {
+        val rawMin = masjids.minOfOrNull { it.latitude } ?: 12.0
+        val rawMax = masjids.maxOfOrNull { it.latitude } ?: 30.0
+        val pad = ((rawMax - rawMin) * 0.25).coerceAtLeast(0.08)
+        rawMax + pad
+    }
+    val minLng = remember(masjids) {
+        val rawMin = masjids.minOfOrNull { it.longitude } ?: 72.0
+        val rawMax = masjids.maxOfOrNull { it.longitude } ?: 85.0
+        val pad = ((rawMax - rawMin) * 0.25).coerceAtLeast(0.08)
+        rawMin - pad
+    }
+    val maxLng = remember(masjids) {
+        val rawMin = masjids.minOfOrNull { it.longitude } ?: 72.0
+        val rawMax = masjids.maxOfOrNull { it.longitude } ?: 85.0
+        val pad = ((rawMax - rawMin) * 0.25).coerceAtLeast(0.08)
+        rawMax + pad
+    }
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Color(0xFFEAF3EE))
+    ) {
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val widthPx = with(density) { maxWidth.toPx() }
+        val heightPx = with(density) { maxHeight.toPx() }
+        val latSpan = (maxLat - minLat).coerceAtLeast(0.001)
+        val lngSpan = (maxLng - minLng).coerceAtLeast(0.001)
+
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val gridColor = Emerald800.copy(alpha = 0.12f)
+            val dash = PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f)
+            for (i in 1..5) {
+                val y = size.height * (i / 6f)
+                drawLine(gridColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1.5f, pathEffect = dash)
+                val x = size.width * (i / 6f)
+                drawLine(gridColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1.5f, pathEffect = dash)
+            }
+        }
+
+        masjids.forEach { branch ->
+            val normX = ((branch.longitude - minLng) / lngSpan).toFloat().coerceIn(0.08f, 0.92f)
+            val normY = (1f - ((branch.latitude - minLat) / latSpan).toFloat()).coerceIn(0.14f, 0.88f)
+            val isSelected = branch.masjidId == focusedMasjidId
+            val pinColor = when {
+                isSelected -> Gold500
+                branch.branchType == MasjidBranchType.CENTRAL_JAMA -> StatusApproved
+                branch.branchType == MasjidBranchType.EIDGAH_COMPLEX -> Color(0xFF7B1FA2)
+                branch.branchType == MasjidBranchType.MUSALLA -> StatusPending
+                else -> Emerald700
+            }
+
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .offset {
+                        IntOffset(
+                            x = (normX * widthPx).roundToInt() - 46,
+                            y = (normY * heightPx).roundToInt() - 36
+                        )
+                    }
+                    .clickable { onPinClicked(branch) }
+                    .testTag("fallback_pin_${branch.masjidId}")
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = pinColor,
+                    border = BorderStroke(2.dp, PureWhite),
+                    shadowElevation = if (isSelected) 6.dp else 2.dp,
+                    modifier = Modifier.size(if (isSelected) 36.dp else 30.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Filled.Mosque,
+                            contentDescription = branch.name,
+                            tint = if (isSelected) Emerald900 else PureWhite,
+                            modifier = Modifier.size(if (isSelected) 20.dp else 16.dp)
+                        )
+                    }
+                }
+                Surface(
+                    color = if (isSelected) Emerald900 else PureWhite.copy(alpha = 0.92f),
+                    shape = RoundedCornerShape(8.dp),
+                    shadowElevation = 2.dp
+                ) {
+                    Text(
+                        text = branch.city.ifBlank { branch.name.take(12) },
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isSelected) Gold300 else Emerald900,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun MapsApiKeyNoticeBanner(modifier: Modifier = Modifier) {
     if (!hasConfiguredMapsApiKey()) {
         Surface(
@@ -388,13 +566,13 @@ fun MapsApiKeyNoticeBanner(modifier: Modifier = Modifier) {
                 Icon(Icons.Default.Map, contentDescription = "Maps setup notice", tint = StatusInfo)
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Google Maps Platform Key Pending",
+                        text = "Interactive Offline Geo-Map Mode",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
                         color = StatusInfo
                     )
                     Text(
-                        text = "Add MAPS_API_KEY in the AI Studio Secrets panel to load live vector tiles. Pins, coordinates, and Turn-by-Turn Navigation intents remain active.",
+                        text = "Showing plotted Masjid pins & Turn-by-Turn Google Maps navigation. Add a MAPS_API_KEY secret to enable live satellite/vector map tiles.",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextPrimaryLight
                     )
@@ -414,6 +592,8 @@ fun MasjidBranchesGoogleMap(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val useLiveGoogleMap = remember(context) { canAttemptLiveGoogleMap(context) }
+    val mapsSdkReady = rememberGoogleMapsSdkReady()
 
     var mapType by remember { mutableStateOf(MapType.NORMAL) }
     var searchQuery by remember { mutableStateOf("") }
@@ -528,7 +708,7 @@ fun MasjidBranchesGoogleMap(
             }
         }
 
-        // Interactive Google Map Canvas
+        // Interactive Map Canvas (Live Google Map when key & Play Services ready; safe Geo-Pin Canvas fallback otherwise)
         Card(
             modifier = Modifier
                 .fillMaxWidth()
@@ -537,49 +717,60 @@ fun MasjidBranchesGoogleMap(
             shape = MaterialTheme.shapes.large,
             border = BorderStroke(1.dp, Emerald800.copy(alpha = 0.45f))
         ) {
-            GoogleMap(
-                modifier = Modifier.fillMaxSize(),
-                cameraPositionState = cameraPositionState,
-                properties = MapProperties(
-                    mapType = mapType,
-                    isMyLocationEnabled = hasLocationPermission
-                ),
-                uiSettings = MapUiSettings(
-                    zoomControlsEnabled = true,
-                    compassEnabled = true,
-                    myLocationButtonEnabled = false,
-                    mapToolbarEnabled = true
-                )
-            ) {
-                visibleMasjids.forEach { branch ->
-                    val markerState = remember(branch.masjidId, branch.latitude, branch.longitude) {
-                        MarkerState(position = LatLng(branch.latitude, branch.longitude))
-                    }
-                    val hue = when (branch.status) {
-                        RegistrationStatus.APPROVED -> BitmapDescriptorFactory.HUE_GREEN
-                        RegistrationStatus.PENDING_HQ -> BitmapDescriptorFactory.HUE_ORANGE
-                        RegistrationStatus.NEEDS_CORRECTION -> BitmapDescriptorFactory.HUE_ROSE
-                    }
-                    Marker(
-                        state = markerState,
-                        title = branch.name,
-                        snippet = "${branch.masjidId} • ${branch.status.label}",
-                        icon = BitmapDescriptorFactory.defaultMarker(hue),
-                        onClick = {
-                            onSelectBranch(branch.masjidId)
-                            pinSheetMasjid = branch
-                            scope.launch {
-                                cameraPositionState.animate(
-                                    CameraUpdateFactory.newLatLngZoom(
-                                        LatLng(branch.latitude, branch.longitude),
-                                        14.8f
-                                    )
-                                )
-                            }
-                            true
-                        }
+            if (useLiveGoogleMap) {
+                GoogleMap(
+                    modifier = Modifier.fillMaxSize(),
+                    cameraPositionState = cameraPositionState,
+                    properties = MapProperties(
+                        mapType = mapType,
+                        isMyLocationEnabled = hasLocationPermission
+                    ),
+                    uiSettings = MapUiSettings(
+                        zoomControlsEnabled = true,
+                        compassEnabled = true,
+                        myLocationButtonEnabled = false,
+                        mapToolbarEnabled = true
                     )
+                ) {
+                    visibleMasjids.forEach { branch ->
+                        val markerState = remember(branch.masjidId, branch.latitude, branch.longitude) {
+                            MarkerState(position = LatLng(branch.latitude, branch.longitude))
+                        }
+                        val hue = when (branch.status) {
+                            RegistrationStatus.APPROVED -> BitmapDescriptorFactory.HUE_GREEN
+                            RegistrationStatus.PENDING_HQ -> BitmapDescriptorFactory.HUE_ORANGE
+                            RegistrationStatus.NEEDS_CORRECTION -> BitmapDescriptorFactory.HUE_ROSE
+                        }
+                        Marker(
+                            state = markerState,
+                            title = branch.name,
+                            snippet = "${branch.masjidId} • ${branch.status.label}",
+                            icon = safeDefaultMarker(hue, mapsSdkReady),
+                            onClick = {
+                                onSelectBranch(branch.masjidId)
+                                pinSheetMasjid = branch
+                                scope.launch {
+                                    safeAnimateCamera(cameraPositionState) {
+                                        CameraUpdateFactory.newLatLngZoom(
+                                            LatLng(branch.latitude, branch.longitude),
+                                            14.8f
+                                        )
+                                    }
+                                }
+                                true
+                            }
+                        )
+                    }
                 }
+            } else {
+                InteractiveMasjidGeoFallbackMap(
+                    masjids = visibleMasjids,
+                    focusedMasjidId = selectedMasjid?.masjidId,
+                    onPinClicked = { branch ->
+                        onSelectBranch(branch.masjidId)
+                        pinSheetMasjid = branch
+                    }
+                )
             }
         }
 
@@ -699,6 +890,7 @@ fun MasjidLocationPickerMap(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val useLiveGoogleMap = remember(context) { canAttemptLiveGoogleMap(context) }
     val pinLatLng = LatLng(latitude, longitude)
     val cameraPositionState = rememberCameraPositionState {
         position = CameraPosition.fromLatLngZoom(pinLatLng, 14f)
@@ -712,7 +904,9 @@ fun MasjidLocationPickerMap(
             centerOnUserLocation(context) { latLng ->
                 onLocationSelected(latLng.latitude, latLng.longitude)
                 scope.launch {
-                    cameraPositionState.animate(CameraUpdateFactory.newLatLngZoom(latLng, 15f))
+                    safeAnimateCamera(cameraPositionState) {
+                        CameraUpdateFactory.newLatLngZoom(latLng, 15f)
+                    }
                 }
             }
         }
@@ -739,7 +933,9 @@ fun MasjidLocationPickerMap(
                         centerOnUserLocation(context) { latLng ->
                             onLocationSelected(latLng.latitude, latLng.longitude)
                             scope.launch {
-                                cameraPositionState.animate(CameraUpdateFactory.newLatLngZoom(latLng, 15f))
+                                safeAnimateCamera(cameraPositionState) {
+                                    CameraUpdateFactory.newLatLngZoom(latLng, 15f)
+                                }
                             }
                         }
                     } else {
@@ -760,22 +956,68 @@ fun MasjidLocationPickerMap(
                 .height(170.dp)
                 .clip(MaterialTheme.shapes.medium)
         ) {
-            GoogleMap(
-                modifier = Modifier.fillMaxSize(),
-                cameraPositionState = cameraPositionState,
-                uiSettings = MapUiSettings(zoomControlsEnabled = true),
-                onMapClick = { tapped ->
-                    onLocationSelected(
-                        (tapped.latitude * 10000).toInt() / 10000.0,
-                        (tapped.longitude * 10000).toInt() / 10000.0
+            if (useLiveGoogleMap) {
+                GoogleMap(
+                    modifier = Modifier.fillMaxSize(),
+                    cameraPositionState = cameraPositionState,
+                    uiSettings = MapUiSettings(zoomControlsEnabled = true),
+                    onMapClick = { tapped ->
+                        onLocationSelected(
+                            (tapped.latitude * 10000).toInt() / 10000.0,
+                            (tapped.longitude * 10000).toInt() / 10000.0
+                        )
+                    }
+                ) {
+                    Marker(
+                        state = markerState,
+                        title = "New Masjid Location",
+                        snippet = "$latitude, $longitude"
                     )
                 }
-            ) {
-                Marker(
-                    state = markerState,
-                    title = "New Masjid Location",
-                    snippet = "$latitude, $longitude"
-                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color(0xFFEAF3EE))
+                        .pointerInput(latitude, longitude) {
+                            detectTapGestures { offset ->
+                                val dx = ((offset.x / size.width.coerceAtLeast(1)) - 0.5f) * 0.05
+                                val dy = (0.5f - (offset.y / size.height.coerceAtLeast(1))) * 0.05
+                                val newLat = ((latitude + dy).coerceIn(-89.9, 89.9) * 10000).toInt() / 10000.0
+                                val newLng = ((longitude + dx).coerceIn(-179.9, 179.9) * 10000).toInt() / 10000.0
+                                onLocationSelected(newLat, newLng)
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.LocationOn,
+                            contentDescription = "Selected GPS Pin",
+                            tint = Emerald800,
+                            modifier = Modifier.size(34.dp)
+                        )
+                        Surface(
+                            color = Emerald900,
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text(
+                                text = String.format(Locale.US, "GPS Pin: %.4f, %.4f", latitude, longitude),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Gold300,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                        Text(
+                            text = "Tap anywhere here or edit Lat/Lng fields below",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Emerald800
+                        )
+                    }
+                }
             }
         }
     }

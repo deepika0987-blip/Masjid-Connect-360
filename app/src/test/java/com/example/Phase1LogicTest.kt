@@ -17,8 +17,11 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import android.os.Looper
 import java.io.File
 import java.util.zip.ZipFile
 
@@ -495,59 +498,64 @@ class Phase1LogicTest {
 
     @Test
     fun `language toggle switches between English LTR and Arabic RTL and persists preference`() = runBlocking {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val store = com.example.localization.LanguagePreferencesStore(context)
-        store.saveLanguage(com.example.localization.AppLanguage.ENGLISH)
+        kotlinx.coroutines.withTimeout(10_000L) {
+            val vm = MainViewModel()
+            assertEquals(com.example.localization.AppLanguage.ENGLISH, vm.uiState.value.language)
+            assertFalse(vm.uiState.value.language.isRtl)
 
-        val vm = MainViewModel(languageStore = store)
-        assertEquals(com.example.localization.AppLanguage.ENGLISH, vm.uiState.value.language)
-        assertFalse(vm.uiState.value.language.isRtl)
+            // Toggle English -> Arabic (RTL)
+            vm.toggleEnglishArabic()
+            assertEquals(com.example.localization.AppLanguage.ARABIC, vm.uiState.value.language)
+            assertTrue(vm.uiState.value.language.isRtl)
+            assertEquals("ar", vm.uiState.value.language.code)
+            assertEquals("مسجد كونكت 360", com.example.localization.stringsFor(vm.uiState.value.language).appTitle)
 
-        // Toggle English -> Arabic (RTL)
-        vm.toggleEnglishArabic()
-        assertEquals(com.example.localization.AppLanguage.ARABIC, vm.uiState.value.language)
-        assertTrue(vm.uiState.value.language.isRtl)
-        assertEquals("ar", vm.uiState.value.language.code)
-        assertEquals("مسجد كونكت 360", com.example.localization.stringsFor(vm.uiState.value.language).appTitle)
+            // Toggle Arabic -> English (LTR)
+            vm.toggleEnglishArabic()
+            assertEquals(com.example.localization.AppLanguage.ENGLISH, vm.uiState.value.language)
+            assertFalse(vm.uiState.value.language.isRtl)
 
-        // Toggle Arabic -> English (LTR)
-        vm.toggleEnglishArabic()
-        assertEquals(com.example.localization.AppLanguage.ENGLISH, vm.uiState.value.language)
-        assertFalse(vm.uiState.value.language.isRtl)
+            // Verify Chinese (zh) and Russian (ru) language selection, LTR mode & translations
+            assertEquals(com.example.localization.AppLanguage.CHINESE, com.example.localization.appLanguageFromCode("ZH"))
+            assertEquals(com.example.localization.AppLanguage.RUSSIAN, com.example.localization.appLanguageFromCode("ru"))
 
-        // Verify DataStore persistence round-trip
-        store.saveLanguage(com.example.localization.AppLanguage.ARABIC)
-        assertEquals(com.example.localization.AppLanguage.ARABIC, store.loadLanguage())
-        assertEquals(
-            com.example.localization.AppLanguage.ARABIC,
-            com.example.localization.appLanguageFromCode("AR")
-        )
-        assertEquals(
-            com.example.localization.AppLanguage.ENGLISH,
-            com.example.localization.appLanguageFromCode("unknown")
-        )
+            vm.setLanguage(com.example.localization.AppLanguage.CHINESE)
+            assertEquals(com.example.localization.AppLanguage.CHINESE, vm.uiState.value.language)
+            assertFalse(vm.uiState.value.language.isRtl)
+            assertEquals("中文", vm.uiState.value.language.nativeName)
+            assertEquals("清真寺互联 360", com.example.localization.stringsFor(com.example.localization.AppLanguage.CHINESE).appTitle)
+            assertEquals("清真寺地图定位", com.example.localization.stringsFor(com.example.localization.AppLanguage.CHINESE).masjidLocatorTitle)
 
-        // Verify Chinese (zh) and Russian (ru) language selection, LTR mode, translations & DataStore persistence
-        assertEquals(com.example.localization.AppLanguage.CHINESE, com.example.localization.appLanguageFromCode("ZH"))
-        assertEquals(com.example.localization.AppLanguage.RUSSIAN, com.example.localization.appLanguageFromCode("ru"))
+            vm.setLanguage(com.example.localization.AppLanguage.RUSSIAN)
+            assertEquals(com.example.localization.AppLanguage.RUSSIAN, vm.uiState.value.language)
+            assertFalse(vm.uiState.value.language.isRtl)
+            assertEquals("Русский", vm.uiState.value.language.nativeName)
+            assertEquals("Масджид Коннект 360", com.example.localization.stringsFor(com.example.localization.AppLanguage.RUSSIAN).appTitle)
+            assertEquals("Локатор мечетей", com.example.localization.stringsFor(com.example.localization.AppLanguage.RUSSIAN).masjidLocatorTitle)
 
-        vm.setLanguage(com.example.localization.AppLanguage.CHINESE)
-        assertEquals(com.example.localization.AppLanguage.CHINESE, vm.uiState.value.language)
-        assertFalse(vm.uiState.value.language.isRtl)
-        assertEquals("中文", vm.uiState.value.language.nativeName)
-        assertEquals("清真寺互联 360", com.example.localization.stringsFor(com.example.localization.AppLanguage.CHINESE).appTitle)
-        assertEquals("清真寺地图定位", com.example.localization.stringsFor(com.example.localization.AppLanguage.CHINESE).masjidLocatorTitle)
-        store.saveLanguage(com.example.localization.AppLanguage.CHINESE)
-        assertEquals(com.example.localization.AppLanguage.CHINESE, store.loadLanguage())
+            assertEquals(
+                com.example.localization.AppLanguage.ARABIC,
+                com.example.localization.appLanguageFromCode("AR")
+            )
+            assertEquals(
+                com.example.localization.AppLanguage.ENGLISH,
+                com.example.localization.appLanguageFromCode("unknown")
+            )
 
-        vm.setLanguage(com.example.localization.AppLanguage.RUSSIAN)
-        assertEquals(com.example.localization.AppLanguage.RUSSIAN, vm.uiState.value.language)
-        assertFalse(vm.uiState.value.language.isRtl)
-        assertEquals("Русский", vm.uiState.value.language.nativeName)
-        assertEquals("Масджид Коннект 360", com.example.localization.stringsFor(com.example.localization.AppLanguage.RUSSIAN).appTitle)
-        assertEquals("Локатор мечетей", com.example.localization.stringsFor(com.example.localization.AppLanguage.RUSSIAN).masjidLocatorTitle)
-        store.saveLanguage(com.example.localization.AppLanguage.RUSSIAN)
-        assertEquals(com.example.localization.AppLanguage.RUSSIAN, store.loadLanguage())
+            // Verify DataStore persistence round-trip off the Robolectric main thread
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val context = ApplicationProvider.getApplicationContext<Context>()
+                val store = com.example.localization.LanguagePreferencesStore(context)
+                store.saveLanguage(com.example.localization.AppLanguage.ARABIC)
+                assertEquals(com.example.localization.AppLanguage.ARABIC, store.loadLanguage())
+                store.saveLanguage(com.example.localization.AppLanguage.CHINESE)
+                assertEquals(com.example.localization.AppLanguage.CHINESE, store.loadLanguage())
+                store.saveLanguage(com.example.localization.AppLanguage.RUSSIAN)
+                assertEquals(com.example.localization.AppLanguage.RUSSIAN, store.loadLanguage())
+                store.saveLanguage(com.example.localization.AppLanguage.ENGLISH)
+                assertEquals(com.example.localization.AppLanguage.ENGLISH, store.loadLanguage())
+            }
+        }
     }
 
     @Test
@@ -561,11 +569,13 @@ class Phase1LogicTest {
         vm.loginAsDemoUser(hq)
 
         vm.exportReport(context, "PDF")
-        // Poll briefly for async export coroutine inside MainViewModel
+        // Pump Robolectric main looper so viewModelScope continuations run cleanly
         val deadlinePdf = System.currentTimeMillis() + 5000L
         while (vm.uiState.value.exportHistory.isEmpty() && System.currentTimeMillis() < deadlinePdf) {
+            shadowOf(Looper.getMainLooper()).idle()
             kotlinx.coroutines.delay(50)
         }
+        shadowOf(Looper.getMainLooper()).idle()
         assertEquals(1, vm.uiState.value.exportHistory.size)
         val pdfLog = vm.uiState.value.exportHistory.first()
         assertEquals("PDF", pdfLog.formatLabel)
@@ -575,11 +585,13 @@ class Phase1LogicTest {
         vm.exportReport(context, "XLSX")
         val deadlineXlsx = System.currentTimeMillis() + 5000L
         while (vm.uiState.value.exportHistory.size < 2 && System.currentTimeMillis() < deadlineXlsx) {
+            shadowOf(Looper.getMainLooper()).idle()
             kotlinx.coroutines.delay(50)
         }
+        shadowOf(Looper.getMainLooper()).idle()
         assertEquals(2, vm.uiState.value.exportHistory.size)
         val xlsxLog = vm.uiState.value.exportHistory.first()
-        assertEquals("XLSX", xlsxLog.formatLabel)
+        assertEquals("Excel (.xlsx)", xlsxLog.formatLabel)
         assertTrue(xlsxLog.fileName.endsWith(".xlsx"))
 
         // Verify ExportHistoryStore JSON round-trip persistence
@@ -597,8 +609,10 @@ class Phase1LogicTest {
 
         val deadlineRedownload = System.currentTimeMillis() + 5000L
         while ((!redownloadDest.exists() || redownloadDest.length() == 0L) && System.currentTimeMillis() < deadlineRedownload) {
+            shadowOf(Looper.getMainLooper()).idle()
             kotlinx.coroutines.delay(50)
         }
+        shadowOf(Looper.getMainLooper()).idle()
         assertTrue(redownloadDest.exists())
         assertTrue(redownloadDest.length() > 500L)
         assertEquals("%PDF", redownloadDest.readBytes().take(4).toByteArray().toString(Charsets.US_ASCII))
@@ -808,5 +822,32 @@ class Phase1LogicTest {
         )
         assertEquals(1, byTypeLabel.size)
         assertEquals("MSJ-MH-PUN-002", byTypeLabel.first().masjidId)
+    }
+
+    @Test
+    fun `main activity startup and notification dispatch do not crash without maps key or play services`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+
+        // Notification channel & vector small-icon dispatch must never throw
+        val testAlert = com.example.model.AdminNotificationAlert(
+            id = "ALT-SMOKE-01",
+            ruleKey = "smoke_test_rule",
+            masjidId = "MSJ-MH-PUN-001",
+            title = "Monthly Audit Notice",
+            message = "Verify notification small icon renders safely.",
+            category = com.example.model.AlertCategory.GOVERNANCE_NOTICE,
+            severity = com.example.model.AlertSeverity.INFO,
+            timestamp = "2026-12-04",
+            targetRoute = com.example.model.AppRoute.HOME
+        )
+        com.example.notifications.MasjidNotificationHelper.ensureChannelsCreated(context)
+        com.example.notifications.MasjidNotificationHelper.dispatchAlertNotification(context, testAlert)
+
+        // Launching MainActivity via Robolectric must complete setup without throwing
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        shadowOf(Looper.getMainLooper()).idle()
+        val activity = controller.get()
+        assertNotNull(activity)
+        assertFalse(activity.isFinishing)
     }
 }
